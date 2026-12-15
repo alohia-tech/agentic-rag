@@ -1,0 +1,47 @@
+import { supabase } from './supabase'
+
+export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+
+export type Thread = { id: string; title: string; created_at: string; updated_at: string }
+export type Message = {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export type Doc = {
+  id: string
+  filename: string
+  status: 'pending' | 'processing' | 'completed' | 'failed'
+  error: string | null
+  chunk_count: number
+  size_bytes: number | null
+  created_at: string
+}
+
+export async function uploadDocument(file: File): Promise<Doc> {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await fetch(`${API_URL}/api/documents`, { method: 'POST', headers: await authHeaders(), body: form })
+  if (!res.ok) {
+    let detail = await res.text()
+    try { detail = JSON.parse(detail).detail ?? detail } catch { /* keep raw text */ }
+    throw new Error(String(detail))
+  }
+  return res.json()
+}
+
+export async function authHeaders(): Promise<Record<string, string>> {
+  const { data } = await supabase.auth.getSession()
+  const token = data.session?.access_token
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()), ...init.headers },
+  })
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`)
+  return res.status === 204 ? (undefined as T) : res.json()
+}

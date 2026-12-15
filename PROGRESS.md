@@ -1,4 +1,4 @@
-# Progress
+﻿# Progress
 
 Track your progress through the masterclass. Update this file as you complete modules - Claude Code reads this to understand where you are in the project.
 
@@ -9,4 +9,18 @@ Track your progress through the masterclass. Update this file as you complete mo
 
 ## Modules
 
-### Module 1: App Shell + Observability
+### Module 1: App Shell + Observability [x]
+
+Built per `.agent/plans/1.app-shell-observability.md`, with one deviation: the LLM is Groq (`openai/gpt-oss-120b`) via Chat Completions instead of the OpenAI Responses API, so there is no managed memory or `file_search`; history is stored in Supabase.
+
+Verified live: Supabase auth (ES256/JWKS), streaming chat, multi-turn memory, RLS isolation between two users, LangSmith traces. Also verified in the browser: login, session persistence across reload, streaming reply with Markdown, thread switching, logout, and redirect to /login when logged out. Not exercised through the UI: rename and delete (API-tested only; the UI uses browser dialogs).
+
+
+### Module 2: BYO Retrieval + Memory [x]
+
+Plan: `.agent/plans/2.byo-retrieval-pgvector.md` (Gemini embeddings `gemini-embedding-001` @ 768 dims, Supabase pgvector, chat on Gemini).
+- [x] 2A Database and storage (migration `0002`, RLS verified live)
+- [x] 2B Ingestion pipeline (upload, chunk, embed, status, list, delete) verified live
+- [x] 2C Retrieval tool in chat (`search_documents`), Documents page with Realtime status, search badge and sources in chat. Verified live in the browser.
+
+Notes: chat model is `gemini-3.5-flash-lite` (the free tier of `gemini-3.5-flash` allows only 20 requests/day, and a tool-using chat turn costs 2). Gemini 3 needs its `thought_signature` echoed back with tool calls, and sends tool-call deltas with `index=None`, which breaks LangSmith's `wrap_openai`, so model calls are traced manually. Sources are shown live but not stored (the messages table has no column for them). The 0.5 similarity threshold lets weak matches into the sources list; tune it.

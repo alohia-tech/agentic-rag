@@ -58,3 +58,18 @@ A hands-on course where you collaborate with Claude Code to build a full-feature
 ## Join the Community
 
 If you want to connect with hundreds of builders creating production-grade AI and RAG systems, join us in [The AI Automators community](https://www.theaiautomators.com/). Share your progress, get help when you're stuck, and see what others are building.
+
+## Running locally (Module 1)
+
+Module 1 here uses Groq through its OpenAI-compatible Chat Completions endpoint. Groq has no managed threads or `file_search`, so the backend stores chat history in Supabase and sends it with each request.
+
+1. Create a Supabase project and run `supabase/migrations/0001_threads_messages.sql` in its SQL editor.
+2. Backend: copy `backend/.env.example` to `backend/.env` and fill it in, then:
+   ```
+   cd backend
+   python -m venv venv && venv\Scripts\activate   # macOS/Linux: source venv/bin/activate
+   pip install -r requirements.txt
+   uvicorn app.main:app --reload
+   pytest                                         # unit tests, no credentials needed
+   ```
+3. Frontend: copy `frontend/.env.example` to `frontend/.env`, then `cd frontend && npm install && npm run dev`.
