@@ -4,7 +4,7 @@ Build an agentic RAG application from scratch by collaborating with Claude Code.
 
 
 
-[Watch the full video on YouTube](https://www.youtube.com/watch?v=xgPWCuqLoek)
+
 
 ## What This Is
 
