@@ -1,6 +1,6 @@
 # Cloud Code Agentic RAG Masterclass
 
-Build an agentic RAG application from scratch by collaborating with Claude Code. Follow along with our video series using the docs in this repo.
+Build an agentic RAG application from scratch by collaborating with Claude Code.
 
 
 
