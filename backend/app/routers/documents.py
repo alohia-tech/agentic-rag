@@ -8,8 +8,10 @@ from supabase import Client
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.deps import get_db
-from app.schemas import DocumentOut, UploadResult
+from app.schemas import DocumentOut, MetadataVocabulary, UploadResult
 from app.services import ingestion, records, storage
+from app.services import metadata as metadata_svc
+from app.services.extract import extract_text
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -20,7 +22,8 @@ ALLOWED = {
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 MAX_BYTES = 5 * 1024 * 1024
-COLS = "id,filename,status,error,chunk_count,size_bytes,created_at,updated_at"
+COLS = ("id,filename,status,error,chunk_count,size_bytes,created_at,updated_at,"
+        "document_type,topics,doc_date,language,metadata,metadata_status")
 RECORD_COLS = COLS + ",content_hash,storage_path,revision"
 
 
@@ -163,3 +166,46 @@ def delete_document(
     storage.delete(settings, user.token, rows[0]["storage_path"])
     db.table("documents").delete().eq("id", str(document_id)).execute()  # chunks cascade
     return Response(status_code=204)
+
+
+@router.post("/{document_id}/metadata", response_model=DocumentOut)
+def reextract_metadata(
+    document_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Client = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    """Re-run metadata extraction for one document (backfill or retry)."""
+    rows = db.table("documents").select(COLS + ",storage_path").eq("id", str(document_id)).execute().data
+    if not rows:
+        raise HTTPException(404, "Document not found")
+    doc = rows[0]
+    try:
+        data = storage.download(settings, user.token, doc["storage_path"])
+        text = extract_text(doc["filename"], data)
+        meta = metadata_svc.extract_metadata(settings, doc["filename"], text)
+        fields = meta.to_db_fields()
+    except Exception as exc:
+        fields = {
+            "metadata_status": "failed",
+            "metadata": {"error": str(exc)[:200]},
+        }
+    updated = db.table("documents").update(fields).eq("id", str(document_id)).execute().data[0]
+    return updated
+
+
+@router.get("/vocabulary", response_model=MetadataVocabulary)
+def get_vocabulary(db: Client = Depends(get_db)):
+    """Return distinct document types and top topics for the current user (via RLS)."""
+    from app.services.metadata_schema import DOCUMENT_TYPES
+    rows = db.table("documents").select("document_type,topics").execute().data
+    types_found = {r["document_type"] for r in rows if r.get("document_type")}
+    all_topics: list[str] = []
+    for r in rows:
+        all_topics.extend(r.get("topics") or [])
+    from collections import Counter
+    top_topics = [t for t, _ in Counter(all_topics).most_common(20)]
+    return MetadataVocabulary(
+        document_types=sorted(DOCUMENT_TYPES),
+        topics=top_topics,
+    )

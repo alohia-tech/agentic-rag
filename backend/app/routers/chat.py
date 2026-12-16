@@ -82,6 +82,21 @@ async def chat(
 
             parts: list[str] = []
             failed = False
+            # Fetch vocabulary once per turn for filter hints in the system prompt and tool schema
+            try:
+                vocab_rows = db.table("documents").select("document_type,topics").execute().data or []
+                from collections import Counter
+                from app.services.metadata_schema import DOCUMENT_TYPES
+                all_topics: list[str] = []
+                for r in vocab_rows:
+                    all_topics.extend(r.get("topics") or [])
+                vocabulary = {
+                    "document_types": sorted(DOCUMENT_TYPES),
+                    "topics": [t for t, _ in Counter(all_topics).most_common(20)],
+                }
+            except Exception:
+                vocabulary = None
+
             async for ev in svc.stream_chat(
                 client,
                 settings,
@@ -89,7 +104,8 @@ async def chat(
                 body.message,
                 thread_id=thread_id,
                 user_id=user.id,
-                search=lambda q: retrieval.search(db, settings, q),
+                search=lambda q, f=None: retrieval.search(db, settings, q, f),
+                vocabulary=vocabulary,
             ):
                 if ev["event"] == "delta":
                     parts.append(ev["data"]["text"])

@@ -14,6 +14,7 @@ from app.config import Settings
 from app.services.chunking import chunk_text
 from app.services.embeddings import embed_texts
 from app.services.extract import extract_text
+from app.services import metadata as metadata_svc
 
 log = logging.getLogger(__name__)
 INSERT_BATCH = 50
@@ -57,8 +58,22 @@ def process_document(
         ]
         for i in range(0, len(rows), INSERT_BATCH):
             db.table("chunks").insert(rows[i : i + INSERT_BATCH]).execute()
+
+        # Extract metadata (non-fatal: failure leaves document searchable)
+        meta_fields: dict = {"metadata_status": "failed"}
+        try:
+            meta = metadata_svc.extract_metadata(settings, filename, text)
+            meta_fields = meta.to_db_fields()
+        except Exception as meta_exc:
+            log.warning("metadata extraction failed for %s: %s", document_id, meta_exc)
+            meta_fields = {
+                "metadata_status": "failed",
+                "metadata": {"error": str(meta_exc)[:200]},
+            }
+
         # Atomic switch: from here on, search sees only the new revision
-        _set(db, document_id, status="completed", chunk_count=len(rows), revision=new_rev, error=None)
+        _set(db, document_id, status="completed", chunk_count=len(rows), revision=new_rev,
+             error=None, **meta_fields)
     except Exception as exc:
         log.exception("ingestion failed for %s", document_id)
         try:
