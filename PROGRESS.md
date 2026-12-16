@@ -46,3 +46,14 @@ Plan: `.agent/plans/3.record-manager.md`. Records are identified by `(user, file
 - [x] Code and unit tests (60 backend tests pass; fake DB only)
 - [x] Migration `0003` applied; live validation passed against Supabase and Gemini (create, unchanged, update in place, duplicate, retry after failure, per-user isolation, existing documents still searchable)
 - [ ] Browser check of the upload result messages on the Documents page (not yet run)
+
+### Module 5: Multi-Format Support via Docling [x]
+
+Plan: `.agent/plans/6.multi-format-docling.md`. Docling's `DocumentConverter` replaces the pypdf/python-docx parsers for PDF and DOCX, and adds HTML/HTM as accepted formats. `.txt` and `.md` keep the fast UTF-8 path.
+- [x] `services/extract.py` rewritten on Docling (bytes written to a temp file, converted, exported as Markdown)
+- [x] `routers/documents.py` accepts `.html` / `.htm`
+- [x] Frontend upload `accept` list and hint text include HTML
+- [x] `requirements.txt` regenerated (docling 2.159.0 and dependencies)
+- [x] 106 backend tests pass (11 new extract tests, Docling mocked)
+- [x] Live validation with real PDF, DOCX and HTML uploads
+- [x] Browser check that HTML shows as an accepted type on the Documents page

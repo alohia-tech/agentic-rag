@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 5
     retrieval_min_similarity: float = 0.5
 
+    reranker_enabled: bool = False
+    reranker_api_key: str = ""
+    reranker_model: str = "rerank-v3.5"
+    reranker_top_n: int = 5
+
     langsmith_tracing: bool = True
     langsmith_api_key: str = ""
     langsmith_project: str = "agentic-rag"
