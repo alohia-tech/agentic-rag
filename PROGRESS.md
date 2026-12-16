@@ -24,3 +24,10 @@ Plan: `.agent/plans/2.byo-retrieval-pgvector.md` (Gemini embeddings `gemini-embe
 - [x] 2C Retrieval tool in chat (`search_documents`), Documents page with Realtime status, search badge and sources in chat. Verified live in the browser.
 
 Notes: chat model is `gemini-3.5-flash-lite` (the free tier of `gemini-3.5-flash` allows only 20 requests/day, and a tool-using chat turn costs 2). Gemini 3 needs its `thought_signature` echoed back with tool calls, and sends tool-call deltas with `index=None`, which breaks LangSmith's `wrap_openai`, so model calls are traced manually. Sources are shown live but not stored (the messages table has no column for them). The 0.5 similarity threshold lets weak matches into the sources list; tune it.
+
+### Module 3: Record Manager [-]
+
+Plan: `.agent/plans/3.record-manager.md`. Records are identified by `(user, filename)` with a SHA-256 content hash; uploads resolve to create / unchanged / retry / update / duplicate; updates write new chunks at `revision + 1` and switch atomically so old content stays searchable until the new version is ready.
+- [x] Code and unit tests (60 backend tests pass; fake DB only)
+- [x] Migration `0003` applied; live validation passed against Supabase and Gemini (create, unchanged, update in place, duplicate, retry after failure, per-user isolation, existing documents still searchable)
+- [ ] Browser check of the upload result messages on the Documents page (not yet run)

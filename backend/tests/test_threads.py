@@ -20,6 +20,7 @@ class FakeQuery:
         self.store, self.owner, self.table = store, owner, table
         self.op, self.payload, self.filters = "select", None, []
         self.desc, self.max = False, None
+        self.neqs = []
 
     def select(self, *_):
         return self
@@ -36,6 +37,10 @@ class FakeQuery:
         self.filters.append((k, v))
         return self
 
+    def neq(self, k, v):
+        self.neqs.append((k, v))
+        return self
+
     def insert(self, row):
         self.op, self.payload = "insert", row
         return self
@@ -50,7 +55,8 @@ class FakeQuery:
 
     def _visible(self):
         rows = [r for r in self.store[self.table] if r["user_id"] == self.owner]
-        return [r for r in rows if all(r.get(k) == v for k, v in self.filters)]
+        rows = [r for r in rows if all(r.get(k) == v for k, v in self.filters)]
+        return [r for r in rows if all(r.get(k) != v for k, v in self.neqs)]
 
     def execute(self):
         if self.op == "insert" and isinstance(self.payload, list):
@@ -61,7 +67,7 @@ class FakeQuery:
             row = {"id": str(uuid.uuid4()), "created_at": NOW, "updated_at": NOW, **self.payload}
             row["user_id"] = self.owner  # RLS default/check
             if self.table == "documents":  # column defaults
-                row = {"status": "pending", "error": None, "chunk_count": 0, **row}
+                row = {"status": "pending", "error": None, "chunk_count": 0, "revision": 0, "content_hash": None, **row}
             self.store[self.table].append(row)
             return SimpleNamespace(data=[row])
         rows = self._visible()

@@ -19,7 +19,13 @@ export type Doc = {
   created_at: string
 }
 
-export async function uploadDocument(file: File): Promise<Doc> {
+export type UploadResult = {
+  document: Doc
+  action: 'create' | 'update' | 'retry' | 'unchanged' | 'duplicate'
+  message: string
+}
+
+export async function uploadDocument(file: File): Promise<UploadResult> {
   const form = new FormData()
   form.append('file', file)
   const res = await fetch(`${API_URL}/api/documents`, { method: 'POST', headers: await authHeaders(), body: form })
