@@ -8,8 +8,8 @@ from supabase import Client
 from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.deps import get_db
-from app.schemas import DocumentOut
-from app.services import ingestion, storage
+from app.schemas import DocumentOut, UploadResult
+from app.services import ingestion, records, storage
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -21,12 +21,22 @@ ALLOWED = {
 }
 MAX_BYTES = 5 * 1024 * 1024
 COLS = "id,filename,status,error,chunk_count,size_bytes,created_at,updated_at"
+RECORD_COLS = COLS + ",content_hash,storage_path,revision"
 
 
-@router.post("", response_model=DocumentOut, status_code=202)
+def _find(db: Client, **eq) -> dict | None:
+    q = db.table("documents").select(RECORD_COLS)
+    for k, v in eq.items():
+        q = q.eq(k, v)
+    rows = q.limit(1).execute().data
+    return rows[0] if rows else None
+
+
+@router.post("", response_model=UploadResult, status_code=202)
 async def upload_document(
     file: UploadFile,
     background: BackgroundTasks,
+    response: Response,
     user: CurrentUser = Depends(get_current_user),
     db: Client = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -41,33 +51,74 @@ async def upload_document(
     if not data:
         raise HTTPException(422, "File is empty")
 
+    content_hash = records.sha256_hex(data)
+    by_name = _find(db, filename=name)
+    by_hash = None
+    if not by_name:
+        by_hash = (
+            db.table("documents").select(RECORD_COLS).eq("content_hash", content_hash).limit(1).execute().data or [None]
+        )[0]
+    decision = records.decide(by_name, by_hash, content_hash)
+
+    def result(action: str, doc: dict, status: int) -> UploadResult:
+        response.status_code = status
+        msg = records.MESSAGES[action].format(name=(decision.record or {}).get("filename", name))
+        return UploadResult(document=doc, action=action, message=msg)
+
+    if decision.action in (records.UNCHANGED, records.DUPLICATE):
+        return result(decision.action, decision.record, 200)
+
     safe = re.sub(r"[^\w.\- ]", "_", name)
-    path = f"{user.id}/{uuid4()}-{safe}"
-    try:
-        storage.upload(settings, user.token, path, data, ALLOWED[ext])
-    except Exception:
-        raise HTTPException(502, "Could not store the file")
-    try:
-        row = (
+    new_path = f"{user.id}/{uuid4()}-{safe}"
+
+    if decision.action == records.RETRY:
+        doc = (
             db.table("documents")
-            .insert(
-                {
-                    "user_id": user.id,
-                    "filename": name,
-                    "storage_path": path,
-                    "mime_type": ALLOWED[ext],
-                    "size_bytes": len(data),
-                }
-            )
+            .update({"status": "pending", "error": None})
+            .eq("id", decision.record["id"])
             .execute()
             .data[0]
         )
-    except Exception:
-        storage.delete(settings, user.token, path)
-        raise HTTPException(500, "Could not create the document record")
+        background.add_task(ingestion.process_document, db, settings, doc["id"], user.id, data, name)
+        return result(records.RETRY, doc, 202)
 
-    background.add_task(ingestion.process_document, db, settings, row["id"], user.id, data, name)
-    return row
+    try:
+        storage.upload(settings, user.token, new_path, data, ALLOWED[ext])
+    except Exception:
+        raise HTTPException(502, "Could not store the file")
+
+    fields = {
+        "storage_path": new_path,
+        "mime_type": ALLOWED[ext],
+        "size_bytes": len(data),
+        "content_hash": content_hash,
+        "status": "pending",
+        "error": None,
+    }
+    try:
+        if decision.action == records.UPDATE:
+            old_path = decision.record["storage_path"]
+            doc = db.table("documents").update(fields).eq("id", decision.record["id"]).execute().data[0]
+
+            def drop_old():
+                storage.delete(settings, user.token, old_path)
+
+            background.add_task(
+                ingestion.process_document, db, settings, doc["id"], user.id, data, name, drop_old
+            )
+            return result(records.UPDATE, doc, 202)
+
+        doc = db.table("documents").insert({"user_id": user.id, "filename": name, **fields}).execute().data[0]
+        background.add_task(ingestion.process_document, db, settings, doc["id"], user.id, data, name)
+        return result(records.CREATE, doc, 202)
+    except Exception:
+        storage.delete(settings, user.token, new_path)
+        # Lost a race with a concurrent upload of the same file? Then it's simply unchanged.
+        existing = _find(db, filename=name)
+        if existing and existing.get("content_hash") == content_hash:
+            decision.record = existing
+            return result(records.UNCHANGED, existing, 200)
+        raise HTTPException(500, "Could not create the document record")
 
 
 @router.get("", response_model=list[DocumentOut])

@@ -23,6 +23,7 @@ const toDoc = (r: Record<string, unknown>): Doc => ({
 export default function Documents() {
   const [docs, setDocs] = useState<Doc[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [notices, setNotices] = useState<string[]>([])
   const [dragging, setDragging] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
@@ -60,11 +61,14 @@ export default function Documents() {
 
   async function upload(files: FileList | File[]) {
     setError(null)
+    setNotices([])
     setUploading(true)
     for (const file of Array.from(files)) {
       try {
-        const doc = await uploadDocument(file)
-        setDocs((d) => (d.some((x) => x.id === doc.id) ? d : [doc, ...d]))
+        const { document: doc, message } = await uploadDocument(file)
+        // Same record -> replace the row (update/retry/unchanged), never add a second one
+        setDocs((d) => (d.some((x) => x.id === doc.id) ? d.map((x) => (x.id === doc.id ? doc : x)) : [doc, ...d]))
+        setNotices((n) => [...n, `${file.name}: ${message}`])
       } catch (e) {
         setError(`${file.name}: ${e instanceof Error ? e.message : String(e)}`)
       }
@@ -111,6 +115,9 @@ export default function Documents() {
           />
         </div>
         {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
+        {notices.map((n) => (
+          <p key={n} data-testid="upload-notice" className="mt-3 rounded bg-blue-50 px-3 py-2 text-sm text-blue-800">{n}</p>
+        ))}
 
         <ul className="mt-6 divide-y rounded-lg border" aria-label="Documents">
           {docs.length === 0 && <li className="p-4 text-sm text-neutral-500">No documents yet.</li>}

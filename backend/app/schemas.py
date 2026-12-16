@@ -41,3 +41,9 @@ class DocumentOut(BaseModel):
     size_bytes: int | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class UploadResult(BaseModel):
+    document: DocumentOut
+    action: str  # create | update | retry | unchanged | duplicate
+    message: str

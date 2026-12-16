@@ -1,5 +1,11 @@
-"""Background ingestion: decode -> chunk -> embed -> store vectors, tracking status."""
+"""Background ingestion: extract -> chunk -> embed -> store vectors, tracking status.
+
+New chunks are written at `revision + 1`, which search ignores. One UPDATE of the document then
+switches `documents.revision`, making the new chunks live and the old ones stale in a single step.
+A failure at any point therefore leaves the previously ingested content untouched and searchable.
+"""
 import logging
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from supabase import Client
@@ -19,10 +25,20 @@ def _set(db: Client, document_id: str, **fields) -> None:
 
 
 def process_document(
-    db: Client, settings: Settings, document_id: str, user_id: str, data: bytes, filename: str = "file.txt"
+    db: Client,
+    settings: Settings,
+    document_id: str,
+    user_id: str,
+    data: bytes,
+    filename: str = "file.txt",
+    on_success: Callable[[], None] | None = None,
 ) -> None:
+    new_rev: int | None = None
     try:
+        current = db.table("documents").select("revision").eq("id", document_id).execute().data
+        new_rev = ((current[0].get("revision") or 0) if current else 0) + 1
         _set(db, document_id, status="processing", error=None)
+
         text = extract_text(filename, data)
         chunks = chunk_text(text)
         if not chunks:
@@ -35,16 +51,28 @@ def process_document(
                 "chunk_index": i,
                 "content": c,
                 "embedding": v,
+                "revision": new_rev,
             }
             for i, (c, v) in enumerate(zip(chunks, vectors))
         ]
         for i in range(0, len(rows), INSERT_BATCH):
             db.table("chunks").insert(rows[i : i + INSERT_BATCH]).execute()
-        _set(db, document_id, status="completed", chunk_count=len(rows))
-    except Exception as exc:  # any failure ends as 'failed', with no partial data left behind
+        # Atomic switch: from here on, search sees only the new revision
+        _set(db, document_id, status="completed", chunk_count=len(rows), revision=new_rev, error=None)
+    except Exception as exc:
         log.exception("ingestion failed for %s", document_id)
         try:
-            db.table("chunks").delete().eq("document_id", document_id).execute()
-            _set(db, document_id, status="failed", chunk_count=0, error=f"{type(exc).__name__}: {exc}"[:300])
+            if new_rev is not None:  # drop the half-written new revision; the live one is untouched
+                db.table("chunks").delete().eq("document_id", document_id).eq("revision", new_rev).execute()
+            _set(db, document_id, status="failed", error=f"{type(exc).__name__}: {exc}"[:300])
         except Exception:
             log.exception("could not record failure for %s", document_id)
+        return
+
+    # Best-effort cleanup of the superseded version (already invisible to search)
+    try:
+        db.table("chunks").delete().eq("document_id", document_id).neq("revision", new_rev).execute()
+        if on_success:
+            on_success()
+    except Exception:
+        log.exception("cleanup after ingestion failed for %s", document_id)
