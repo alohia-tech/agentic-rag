@@ -124,3 +124,57 @@ def test_list_isolation_and_delete_cascade():
     a = headers("user-a")
     assert client.delete(f"/api/documents/{doc_id}", headers=a).status_code == 204
     assert STORE["documents"] == [] and STORE["chunks"] == [] and STORAGE == {}
+
+
+# --- records ingested before Module 3 have no content_hash -------------------------------------
+
+def add_legacy(name, content, uid="user-a"):
+    import uuid as _uuid
+    path = f"{uid}/legacy-{name}"
+    STORAGE[path] = content
+    STORE["documents"].append({
+        "id": str(_uuid.uuid4()), "user_id": uid, "filename": name, "storage_path": path,
+        "status": "completed", "error": None, "chunk_count": 3, "revision": 1, "content_hash": None,
+        "size_bytes": len(content), "created_at": "2026-12-15T12:00:00+00:00",
+        "updated_at": "2026-12-15T12:00:00+00:00",
+    })
+
+
+@pytest.fixture
+def storage_download(monkeypatch):
+    monkeypatch.setattr(documents.storage, "download", lambda s, t, path: STORAGE[path])
+
+
+def test_legacy_record_is_matched_as_duplicate(storage_download):
+    add_legacy("Abhimanyu_202608.pdf", b"%PDF same bytes")
+    r = upload("Abhimanyu_202609.pdf", b"%PDF same bytes")
+    assert r.status_code == 200 and r.json()["action"] == "duplicate"
+    assert "Abhimanyu_202608.pdf" in r.json()["message"]
+    assert len(STORE["documents"]) == 1 and PROCESSED == []
+    assert STORE["documents"][0]["content_hash"]  # backfilled for next time
+
+
+def test_legacy_same_name_same_content_is_unchanged_not_reprocessed(storage_download):
+    add_legacy("cv.pdf", b"bytes")
+    r = upload("cv.pdf", b"bytes")
+    assert r.json()["action"] == "unchanged" and PROCESSED == []
+
+
+def test_legacy_same_name_changed_content_is_update(storage_download):
+    add_legacy("cv.pdf", b"old bytes")
+    assert upload("cv.pdf", b"new bytes").json()["action"] == "update"
+
+
+def test_legacy_with_unreadable_file_does_not_block_upload(monkeypatch):
+    add_legacy("old.pdf", b"x")
+
+    def broken(s, t, path):
+        raise RuntimeError("storage down")
+
+    monkeypatch.setattr(documents.storage, "download", broken)
+    assert upload("new.pdf", b"different").json()["action"] == "create"
+
+
+def test_other_users_legacy_records_are_never_compared(storage_download):
+    add_legacy("cv.pdf", b"same", uid="user-b")
+    assert upload("cv2.pdf", b"same", headers("user-a")).json()["action"] == "create"

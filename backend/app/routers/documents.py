@@ -24,6 +24,30 @@ COLS = "id,filename,status,error,chunk_count,size_bytes,created_at,updated_at"
 RECORD_COLS = COLS + ",content_hash,storage_path,revision"
 
 
+def _ensure_hash(db: Client, settings: Settings, token: str, rec: dict) -> str | None:
+    """Records ingested before Module 3 have no content_hash, which would blind duplicate
+    detection. Compute it from the stored file the first time it's needed, and persist it."""
+    if rec.get("content_hash"):
+        return rec["content_hash"]
+    try:
+        digest = records.sha256_hex(storage.download(settings, token, rec["storage_path"]))
+    except Exception:
+        return None  # file unreadable: we simply can't compare against this record
+    db.table("documents").update({"content_hash": digest}).eq("id", rec["id"]).execute()
+    rec["content_hash"] = digest
+    return digest
+
+
+def _find_by_hash(db: Client, settings: Settings, token: str, content_hash: str) -> dict | None:
+    rows = db.table("documents").select(RECORD_COLS).eq("content_hash", content_hash).limit(1).execute().data
+    if rows:
+        return rows[0]
+    for legacy in db.table("documents").select(RECORD_COLS).is_("content_hash", "null").execute().data:
+        if _ensure_hash(db, settings, token, legacy) == content_hash:
+            return legacy
+    return None
+
+
 def _find(db: Client, **eq) -> dict | None:
     q = db.table("documents").select(RECORD_COLS)
     for k, v in eq.items():
@@ -54,10 +78,10 @@ async def upload_document(
     content_hash = records.sha256_hex(data)
     by_name = _find(db, filename=name)
     by_hash = None
-    if not by_name:
-        by_hash = (
-            db.table("documents").select(RECORD_COLS).eq("content_hash", content_hash).limit(1).execute().data or [None]
-        )[0]
+    if by_name:
+        _ensure_hash(db, settings, user.token, by_name)
+    else:
+        by_hash = _find_by_hash(db, settings, user.token, content_hash)
     decision = records.decide(by_name, by_hash, content_hash)
 
     def result(action: str, doc: dict, status: int) -> UploadResult:
