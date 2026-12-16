@@ -27,7 +27,7 @@ def headers(uid="user-a"):
 SEEN = {}
 
 
-async def fake_stream(client, settings, history, text, *, thread_id, user_id, search=None, vocabulary=None):
+async def fake_stream(client, settings, history, text, *, thread_id, user_id, search=None, vocabulary=None, sql_query=None, web_search=None):
     SEEN["history"] = history
     yield {"event": "delta", "data": {"text": "Hel"}}
     yield {"event": "delta", "data": {"text": "lo"}}

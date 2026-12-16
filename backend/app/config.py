@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     reranker_model: str = "rerank-v3.5"
     reranker_top_n: int = 5
 
+    tavily_api_key: str = ""
+
     langsmith_tracing: bool = True
     langsmith_api_key: str = ""
     langsmith_project: str = "agentic-rag"

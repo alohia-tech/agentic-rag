@@ -16,18 +16,21 @@ from app.config import Settings
 MAX_TOOL_ROUNDS = 3
 
 _BASE_SYSTEM_PROMPT = (
-    "You are a helpful assistant with access to the user's uploaded documents through the "
-    "`search_documents` tool.\n"
-    "- When the question could be answered by the user's documents, call `search_documents` first "
-    "(you may rephrase the query, or search again with different words).\n"
-    "- Use the optional filter arguments (document_type, topics, date_from, date_to, filename) "
-    "when the user's question targets a specific kind of document, topic, date range or file. "
-    "Only pass filters you are confident about; omit them when unsure.\n"
-    "- If a filtered search returns nothing, retry without filters and say which filters you removed.\n"
-    "- Answer using only the retrieved passages and mention which document they came from.\n"
-    "- If the search returns nothing relevant, say you couldn't find it in their documents "
-    "instead of guessing.\n"
-    "- For greetings or general chat that doesn't need the documents, answer directly without searching.\n"
+    "You are a helpful assistant with access to the user's uploaded documents and structured data.\n\n"
+    "You have three tools — use them in this order of preference:\n"
+    "1. `search_documents` — semantic search over document content. Use first for most questions.\n"
+    "2. `query_data` — structured queries about the documents themselves (counts, dates, types, topics). "
+    "Use when the question is about document metadata, not document content "
+    "(e.g. 'how many documents do I have?', 'list all my resumes').\n"
+    "3. `web_search` — real-time web search. Use only when the question cannot be answered from the "
+    "user's documents (e.g. current news, prices, facts not in their library).\n\n"
+    "Rules:\n"
+    "- For `search_documents`: use optional filters (document_type, topics, date_from, date_to, filename) "
+    "when the question targets a specific kind of document. If a filtered search returns nothing, "
+    "retry without filters.\n"
+    "- Answer using retrieved content and cite the source (document name or URL).\n"
+    "- If no tool returns relevant results, say so — don't guess.\n"
+    "- For greetings or trivial chat, answer directly without calling any tool.\n"
     "Be clear and concise. Use Markdown when it helps."
 )
 
@@ -81,7 +84,55 @@ def make_tools(vocabulary: dict | None = None) -> list:
                     "required": ["query"],
                 },
             },
-        }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "query_data",
+                "description": (
+                    "Run a structured query about the user's document library — counts, dates, types, topics. "
+                    "Use for questions like 'how many documents do I have?', 'list all resumes', "
+                    "'which documents are from 2024?'. Do NOT use for searching document content."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "question": {
+                            "type": "string",
+                            "description": "The question to answer in plain English.",
+                        },
+                        "sql": {
+                            "type": "string",
+                            "description": (
+                                "A PostgreSQL SELECT query against the documents table. "
+                                "Available columns: id, filename, status, chunk_count, size_bytes, "
+                                "document_type, topics, doc_date, language, metadata_status, "
+                                "created_at, updated_at. The user_id filter is applied automatically."
+                            ),
+                        },
+                    },
+                    "required": ["question", "sql"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "web_search",
+                "description": (
+                    "Search the web for real-time information not in the user's documents. "
+                    "Use only when the question requires current news, prices, public facts, "
+                    "or anything the uploaded documents cannot answer."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Web search query."},
+                    },
+                    "required": ["query"],
+                },
+            },
+        },
     ]
 
 
@@ -194,6 +245,8 @@ async def stream_chat(
     user_id: str,
     search: Callable[..., list[dict]] | None = None,
     vocabulary: dict | None = None,
+    sql_query: Callable[[str], str] | None = None,
+    web_search: Callable[[str], list[dict]] | None = None,
 ) -> AsyncIterator[dict]:
     """Yield {"event", "data"} dicts for one user turn (delta / tool_call / done)."""
     from app.services.retrieval import SearchFilters
@@ -234,6 +287,9 @@ async def stream_chat(
         messages.append({"role": "assistant", "content": content or None, "tool_calls": tool_calls})
         for tc in tool_calls:
             name = tc["function"]["name"]
+            results: list[dict] = []
+            active_filters: dict = {}
+
             if name == "search_documents" and search:
                 try:
                     args = json.loads(tc["function"]["arguments"])
@@ -253,10 +309,32 @@ async def stream_chat(
                         out += f"\n\n[Filters applied: {active_filters}. Consider retrying without filters.]"
                     sources.extend(r["filename"] for r in results)
                 except Exception as exc:
-                    results, out, active_filters = [], f"Search failed: {type(exc).__name__}", {}
+                    out = f"Search failed: {type(exc).__name__}"
+
+            elif name == "query_data" and sql_query:
+                try:
+                    args = json.loads(tc["function"]["arguments"])
+                    sql = args.get("sql", "")
+                    yield {"event": "tool_call", "data": {"name": name, "status": "searching", "filters": {}}}
+                    out = await asyncio.to_thread(sql_query, sql)
+                except Exception as exc:
+                    out = f"Query failed: {type(exc).__name__}"
+
+            elif name == "web_search" and web_search:
+                try:
+                    args = json.loads(tc["function"]["arguments"])
+                    query = args.get("query", "")
+                    yield {"event": "tool_call", "data": {"name": name, "status": "searching", "filters": {}}}
+                    web_results = await asyncio.to_thread(web_search, query)
+                    results = web_results
+                    out = format_results(web_results) if web_results else "No web results found."
+                except Exception as exc:
+                    out = f"Web search failed: {type(exc).__name__}"
+
             else:
-                results, out, active_filters = [], f"Unknown tool: {name}", {}
+                out = f"Unknown tool: {name}"
                 yield {"event": "tool_call", "data": {"name": name, "status": "searching", "filters": {}}}
+
             messages.append({"role": "tool", "tool_call_id": tc["id"], "content": out})
             yield {
                 "event": "tool_call",

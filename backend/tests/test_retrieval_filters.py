@@ -7,7 +7,8 @@ from app.config import Settings
 from app.services.retrieval import SearchFilters, search
 
 SETTINGS = Settings(supabase_url="u", supabase_anon_key="k", llm_api_key="k",
-                    retrieval_top_k=5, retrieval_min_similarity=0.5)
+                    retrieval_top_k=5, retrieval_min_similarity=0.5,
+                    reranker_enabled=False)
 
 SETTINGS_RERANK = Settings(supabase_url="u", supabase_anon_key="k", llm_api_key="k",
                            retrieval_top_k=3, reranker_enabled=True,
@@ -159,6 +160,6 @@ def test_reranker_disabled_skips_cohere(monkeypatch):
     db = FakeDB(data=FAKE_CHUNKS)
     monkeypatch.setattr("app.services.retrieval.embed_texts", lambda s, t: [[0.0] * 768])
 
-    with patch("app.services.retrieval.cohere") as mock_cohere:
+    with patch("app.services.retrieval.cohere.ClientV2") as mock_client:
         search(db, SETTINGS, "query")  # reranker_enabled=False
-        mock_cohere.ClientV2.assert_not_called()
+        mock_client.assert_not_called()

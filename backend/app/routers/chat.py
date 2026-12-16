@@ -13,6 +13,8 @@ from app.deps import get_db
 from app.schemas import ChatRequest
 from app.services import llm as svc
 from app.services import retrieval
+from app.services import sql_tool
+from app.services import web_search as web_search_svc
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -106,6 +108,8 @@ async def chat(
                 user_id=user.id,
                 search=lambda q, f=None: retrieval.search(db, settings, q, f),
                 vocabulary=vocabulary,
+                sql_query=lambda s: sql_tool.run_query(db, s),
+                web_search=lambda q: web_search_svc.search_web(q, settings),
             ):
                 if ev["event"] == "delta":
                     parts.append(ev["data"]["text"])

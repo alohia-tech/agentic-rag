@@ -36,12 +36,13 @@ class FakeClient:
         return gen()
 
 
-def run(client, search):
+def run(client, search, sql_query=None, web_search=None):
     async def go():
         return [
             ev
             async for ev in llm.stream_chat(
-                client, SETTINGS, [], "How many sick days?", thread_id="t", user_id="u", search=search
+                client, SETTINGS, [], "How many sick days?", thread_id="t", user_id="u",
+                search=search, sql_query=sql_query, web_search=web_search,
             )
         ]
 
@@ -121,3 +122,70 @@ def test_thought_signature_is_echoed_back():
     run(client, lambda q, f=None: [])
     echoed = client.calls[1]["messages"][-2]["tool_calls"][0]
     assert echoed["extra_content"] == sig
+
+
+def test_query_data_tool_dispatched():
+    """query_data tool call is routed to sql_query callable."""
+    client = FakeClient([
+        [tool_chunk(0, "c1", "query_data", '{"question": "how many?", "sql": "SELECT count(*) FROM documents"}')],
+        [text_chunk("You have 5 documents.")],
+    ])
+    seen = []
+
+    def fake_sql(sql):
+        seen.append(sql)
+        return '[{"count": 5}]'
+
+    events = run(client, lambda q, f=None: [], sql_query=fake_sql)
+    assert seen == ["SELECT count(*) FROM documents"]
+    tool_events = [e for e in events if e["event"] == "tool_call"]
+    assert tool_events[-1]["data"]["name"] == "query_data"
+    assert tool_events[-1]["data"]["status"] == "completed"
+    assert '[{"count": 5}]' in client.calls[1]["messages"][-1]["content"]
+
+
+def test_web_search_tool_dispatched():
+    """web_search tool call is routed to web_search callable."""
+    client = FakeClient([
+        [tool_chunk(0, "c1", "web_search", '{"query": "Python 3.14 release"}')],
+        [text_chunk("Python 3.14 was released...")],
+    ])
+    seen = []
+
+    def fake_web(q):
+        seen.append(q)
+        return [{"title": "Python 3.14", "url": "https://python.org", "content": "New release!"}]
+
+    events = run(client, lambda q, f=None: [], web_search=fake_web)
+    assert seen == ["Python 3.14 release"]
+    tool_events = [e for e in events if e["event"] == "tool_call"]
+    assert tool_events[-1]["data"]["name"] == "web_search"
+    assert tool_events[-1]["data"]["status"] == "completed"
+
+
+def test_query_data_error_does_not_crash():
+    client = FakeClient([
+        [tool_chunk(0, "c1", "query_data", '{"question": "?", "sql": "DELETE FROM documents"}')],
+        [text_chunk("Sorry, that failed.")],
+    ])
+
+    def bad_sql(sql):
+        raise ValueError("Only SELECT allowed")
+
+    events = run(client, lambda q, f=None: [], sql_query=bad_sql)
+    assert events[-1]["event"] == "done"
+    assert "Query failed" in client.calls[1]["messages"][-1]["content"]
+
+
+def test_web_search_error_does_not_crash():
+    client = FakeClient([
+        [tool_chunk(0, "c1", "web_search", '{"query": "anything"}')],
+        [text_chunk("Could not find that.")],
+    ])
+
+    def boom(q):
+        raise RuntimeError("network")
+
+    events = run(client, lambda q, f=None: [], web_search=boom)
+    assert events[-1]["event"] == "done"
+    assert "Web search failed" in client.calls[1]["messages"][-1]["content"]
