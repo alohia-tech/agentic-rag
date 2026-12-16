@@ -134,8 +134,8 @@ export default function Documents() {
           onClick={() => input.current?.click()}
           className={`cursor-pointer rounded-lg border-2 border-dashed p-10 text-center text-sm ${dragging ? 'border-blue-500 bg-blue-50' : 'border-neutral-300'}`}
         >
-          {uploading ? 'Uploading…' : 'Drag and drop .pdf, .docx, .md or .txt files here, or click to choose'}
-          <input ref={input} type="file" accept=".md,.txt,.pdf,.docx" multiple hidden
+          {uploading ? 'Uploading…' : 'Drag and drop .pdf, .docx, .html, .md or .txt files here, or click to choose'}
+          <input ref={input} type="file" accept=".md,.txt,.pdf,.docx,.html,.htm" multiple hidden
             onChange={(e) => e.target.files && upload(e.target.files)} />
         </div>
 

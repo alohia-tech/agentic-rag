@@ -20,6 +20,8 @@ ALLOWED = {
     ".md": "text/markdown",
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".html": "text/html",
+    ".htm": "text/html",
 }
 MAX_BYTES = 5 * 1024 * 1024
 COLS = ("id,filename,status,error,chunk_count,size_bytes,created_at,updated_at,"
