@@ -25,7 +25,7 @@ Plan: `.agent/plans/2.byo-retrieval-pgvector.md` (Gemini embeddings `gemini-embe
 
 Notes: chat model is `gemini-3.5-flash-lite` (the free tier of `gemini-3.5-flash` allows only 20 requests/day, and a tool-using chat turn costs 2). Gemini 3 needs its `thought_signature` echoed back with tool calls, and sends tool-call deltas with `index=None`, which breaks LangSmith's `wrap_openai`, so model calls are traced manually. Sources are shown live but not stored (the messages table has no column for them). The 0.5 similarity threshold lets weak matches into the sources list; tune it.
 
-### Module 4: Metadata Extraction + Filtered Retrieval [-]
+### Module 4: Metadata Extraction + Filtered Retrieval [x]
 
 Plan: `.agent/plans/5.metadata-extraction.md`. Document-level metadata (type, topics, date, language, summary) extracted by an LLM at ingestion time. Retrieval filtered by those fields; chat tool schema includes filter arguments.
 - [x] Migration `0005_document_metadata.sql` written (needs human to run in Supabase SQL editor)
@@ -37,8 +37,8 @@ Plan: `.agent/plans/5.metadata-extraction.md`. Document-level metadata (type, to
 - [x] `routers/documents.py` — `POST /api/documents/{id}/metadata` re-extract endpoint; `GET /api/documents/vocabulary`
 - [x] Frontend — Documents page shows type badge, topic chips, date, language, summary, metadata status, re-extract button, type filter bar; Chat searching badge shows active filters
 - [x] 100 backend tests pass
-- [ ] Run migration `0005` in Supabase SQL editor
-- [ ] Live browser validation: upload → see metadata; ask a question → see filtered search badge; re-extract on existing docs
+- [x] Run migration `0005` in Supabase SQL editor
+- [x] Live validation: new upload extracted `type=resume, language=en, date=2024-08-15, 6 topics, entities`; re-extract endpoint backfilled all 5 legacy docs; filtered RPC returns only resume chunks when `filter_document_type=resume`; Documents page shows type badges, topic chips, summaries, filter bar working (resume filter shows 2 of 6 docs); chat answers from resume correctly
 
 ### Module 3: Record Manager [-]
 
