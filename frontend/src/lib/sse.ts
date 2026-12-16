@@ -3,7 +3,7 @@ import { API_URL, authHeaders } from './api'
 export type ChatEvent =
   | { event: 'thread'; data: { thread_id: string } }
   | { event: 'delta'; data: { text: string } }
-  | { event: 'tool_call'; data: { name: string; status: 'searching' | 'completed'; count?: number } }
+  | { event: 'tool_call'; data: { name: string; status: 'searching' | 'completed'; count?: number; filters?: Record<string, unknown> } }
   | { event: 'done'; data: { sources?: string[] } }
   | { event: 'error'; data: { message: string } }
 

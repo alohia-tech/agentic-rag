@@ -4,7 +4,11 @@ import type { Message } from '@/lib/api'
 
 export type UiMessage = Pick<Message, 'role' | 'content'> & { id: string; sources?: string[] }
 
-export default function MessageList({ messages, searching }: { messages: UiMessage[]; searching: boolean }) {
+export default function MessageList({ messages, searching, searchFilters }: {
+  messages: UiMessage[]
+  searching: boolean
+  searchFilters?: Record<string, unknown>
+}) {
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth' })
@@ -27,7 +31,11 @@ export default function MessageList({ messages, searching }: { messages: UiMessa
           </div>
         ))}
         {searching && (
-          <span className="self-start rounded bg-blue-100 px-2 py-0.5 text-xs text-blue-800">🔎 Searching documents…</span>
+          <span className="self-start rounded bg-blue-100 px-2 py-0.5 text-xs text-blue-800">
+            🔎 Searching{searchFilters && Object.keys(searchFilters).length > 0
+              ? ` ${Object.entries(searchFilters).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(',') : v}`).join(' · ')}`
+              : ' documents'}…
+          </span>
         )}
         <div ref={end} />
       </div>

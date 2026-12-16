@@ -25,9 +25,47 @@ Plan: `.agent/plans/2.byo-retrieval-pgvector.md` (Gemini embeddings `gemini-embe
 
 Notes: chat model is `gemini-3.5-flash-lite` (the free tier of `gemini-3.5-flash` allows only 20 requests/day, and a tool-using chat turn costs 2). Gemini 3 needs its `thought_signature` echoed back with tool calls, and sends tool-call deltas with `index=None`, which breaks LangSmith's `wrap_openai`, so model calls are traced manually. Sources are shown live but not stored (the messages table has no column for them). The 0.5 similarity threshold lets weak matches into the sources list; tune it.
 
+### Module 4: Metadata Extraction + Filtered Retrieval [x]
+
+Plan: `.agent/plans/5.metadata-extraction.md`. Document-level metadata (type, topics, date, language, summary) extracted by an LLM at ingestion time. Retrieval filtered by those fields; chat tool schema includes filter arguments.
+- [x] Migration `0005_document_metadata.sql` written (needs human to run in Supabase SQL editor)
+- [x] `services/metadata_schema.py` — `DocumentMetadata` Pydantic model with normalisation
+- [x] `services/metadata.py` — LLM extractor, JSON mode, retry, non-fatal
+- [x] `services/ingestion.py` — metadata extracted and written at the atomic revision switch; extractor failure leaves document searchable with `metadata_status=failed`
+- [x] `services/retrieval.py` — `SearchFilters` Pydantic model; `match_chunks` RPC extended with optional filter params
+- [x] `services/llm.py` — filter-aware tool schema, vocabulary in system prompt, filters surfaced in SSE events
+- [x] `routers/documents.py` — `POST /api/documents/{id}/metadata` re-extract endpoint; `GET /api/documents/vocabulary`
+- [x] Frontend — Documents page shows type badge, topic chips, date, language, summary, metadata status, re-extract button, type filter bar; Chat searching badge shows active filters
+- [x] 100 backend tests pass
+- [x] Run migration `0005` in Supabase SQL editor
+- [x] Live validation: new upload extracted `type=resume, language=en, date=2024-08-15, 6 topics, entities`; re-extract endpoint backfilled all 5 legacy docs; filtered RPC returns only resume chunks when `filter_document_type=resume`; Documents page shows type badges, topic chips, summaries, filter bar working (resume filter shows 2 of 6 docs); chat answers from resume correctly
+
 ### Module 3: Record Manager [-]
 
 Plan: `.agent/plans/3.record-manager.md`. Records are identified by `(user, filename)` with a SHA-256 content hash; uploads resolve to create / unchanged / retry / update / duplicate; updates write new chunks at `revision + 1` and switch atomically so old content stays searchable until the new version is ready.
 - [x] Code and unit tests (60 backend tests pass; fake DB only)
 - [x] Migration `0003` applied; live validation passed against Supabase and Gemini (create, unchanged, update in place, duplicate, retry after failure, per-user isolation, existing documents still searchable)
 - [ ] Browser check of the upload result messages on the Documents page (not yet run)
+
+### Module 5: Multi-Format Support via Docling [x]
+
+Plan: `.agent/plans/6.multi-format-docling.md`. Docling's `DocumentConverter` replaces the pypdf/python-docx parsers for PDF and DOCX, and adds HTML/HTM as accepted formats. `.txt` and `.md` keep the fast UTF-8 path.
+- [x] `services/extract.py` rewritten on Docling (bytes written to a temp file, converted, exported as Markdown)
+- [x] `routers/documents.py` accepts `.html` / `.htm`
+- [x] Frontend upload `accept` list and hint text include HTML
+- [x] `requirements.txt` regenerated (docling 2.159.0 and dependencies)
+- [x] 106 backend tests pass (11 new extract tests, Docling mocked)
+- [x] Live validation with real PDF, DOCX and HTML uploads
+- [x] Browser check that HTML shows as an accepted type on the Documents page
+
+### Module 6: Hybrid Search + Reranking [x]
+
+Plan: `.agent/plans/` (inline). BM25 keyword search + vector search combined via Reciprocal Rank Fusion in a new `hybrid_search_chunks` Postgres function. Optional Cohere Rerank API as a second-stage reranker.
+- [x] Migration `0006_hybrid_search.sql` — `content_ts` tsvector column + GIN index on chunks; `hybrid_search_chunks` RPC with RRF scoring and same filter params as `match_chunks`
+- [x] `services/retrieval.py` — `search()` calls `hybrid_search_chunks`; `_rerank()` with Cohere `ClientV2` (graceful fallback on error)
+- [x] `config.py` — `reranker_enabled`, `reranker_api_key`, `reranker_model`, `reranker_top_n`
+- [x] `.env.example` — `RERANKER_*` vars documented
+- [x] `requirements.txt` regenerated (cohere 7.4.0)
+- [x] 113 backend tests pass (7 new hybrid/reranker tests)
+- [x] Migration `0006` run in Supabase SQL editor
+- [x] Live validation: chat returned detailed, accurate answer from multiple documents with source attribution; Cohere reranker active

@@ -13,6 +13,7 @@ export default function Chat() {
   const [messages, setMessages] = useState<UiMessage[]>([])
   const [streaming, setStreaming] = useState(false)
   const [searching, setSearching] = useState(false)
+  const [searchFilters, setSearchFilters] = useState<Record<string, unknown>>({})
   const [error, setError] = useState<string | null>(null)
   const justCreated = useRef<string | null>(null)
 
@@ -55,6 +56,7 @@ export default function Chat() {
           patch((m) => ({ ...m, content: m.content + ev.data.text }))
         } else if (ev.event === 'tool_call') {
           setSearching(ev.data.status === 'searching')
+          if (ev.data.status === 'searching') setSearchFilters(ev.data.filters ?? {})
         } else if (ev.event === 'done') {
           const sources = ev.data.sources ?? []
           if (sources.length) patch((m) => ({ ...m, sources }))
@@ -67,6 +69,7 @@ export default function Chat() {
     } finally {
       setStreaming(false)
       setSearching(false)
+      setSearchFilters({})
       justCreated.current = null
       loadThreads().catch(() => {})
     }
@@ -93,7 +96,7 @@ export default function Chat() {
         onLogout={() => supabase.auth.signOut()}
       />
       <main className="flex min-w-0 flex-1 flex-col">
-        <MessageList messages={messages} searching={searching} />
+        <MessageList messages={messages} searching={searching} searchFilters={searchFilters} />
         {error && <p role="alert" className="mx-auto w-full max-w-3xl px-4 text-sm text-red-600">{error}</p>}
         <ChatInput disabled={streaming} onSend={send} />
       </main>

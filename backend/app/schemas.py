@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import date, datetime
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -36,14 +37,26 @@ class DocumentOut(BaseModel):
     id: UUID
     filename: str
     status: str
-    error: str | None = None
+    error: Optional[str] = None
     chunk_count: int = 0
-    size_bytes: int | None = None
+    size_bytes: Optional[int] = None
     created_at: datetime
     updated_at: datetime
+    # metadata fields (null for documents without migration 0005 applied)
+    document_type: Optional[str] = None
+    topics: List[str] = []
+    doc_date: Optional[date] = None
+    language: Optional[str] = None
+    metadata: Dict[str, Any] = {}
+    metadata_status: str = "pending"
 
 
 class UploadResult(BaseModel):
     document: DocumentOut
     action: str  # create | update | retry | unchanged | duplicate
     message: str
+
+
+class MetadataVocabulary(BaseModel):
+    document_types: List[str]
+    topics: List[str]

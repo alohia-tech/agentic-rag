@@ -55,7 +55,7 @@ def test_tool_round_then_answer():
     ])
     seen = []
 
-    def search(q):
+    def search(q, f=None):
         seen.append(q)
         return [{"filename": "handbook.md", "similarity": 0.7, "content": "10 days of sick leave"}]
 
@@ -63,7 +63,9 @@ def test_tool_round_then_answer():
     assert seen == ["sick days"]  # arguments reassembled from fragments
     kinds = [e["event"] for e in events]
     assert kinds == ["tool_call", "tool_call", "delta", "delta", "done"]
-    assert events[1]["data"] == {"name": "search_documents", "status": "completed", "count": 1}
+    assert events[1]["data"]["name"] == "search_documents"
+    assert events[1]["data"]["status"] == "completed"
+    assert events[1]["data"]["count"] == 1
     assert events[-1]["data"]["sources"] == ["handbook.md"]
     # second request carries the assistant tool call and the tool result
     msgs = client.calls[1]["messages"]
@@ -73,7 +75,7 @@ def test_tool_round_then_answer():
 
 def test_no_tool_for_plain_chat():
     client = FakeClient([[text_chunk("Hello!")]])
-    events = run(client, lambda q: [])
+    events = run(client, lambda q, f=None: [])
     assert [e["event"] for e in events] == ["delta", "done"]
     assert events[-1]["data"]["sources"] == [] and len(client.calls) == 1
     assert "tools" in client.calls[0]
@@ -81,7 +83,7 @@ def test_no_tool_for_plain_chat():
 
 def test_empty_results_tell_the_model():
     client = FakeClient([[tool_chunk(0, "c1", "search_documents", '{"query": "x"}')], [text_chunk("Not found.")]])
-    events = run(client, lambda q: [])
+    events = run(client, lambda q, f=None: [])
     assert "No relevant passages" in client.calls[1]["messages"][-1]["content"]
     assert events[-1]["data"]["sources"] == []
 
@@ -89,7 +91,7 @@ def test_empty_results_tell_the_model():
 def test_search_failure_does_not_crash_turn():
     client = FakeClient([[tool_chunk(0, "c1", "search_documents", '{"query": "x"}')], [text_chunk("Sorry.")]])
 
-    def boom(q):
+    def boom(q, f=None):
         raise RuntimeError("embedding down")
 
     events = run(client, boom)
@@ -100,7 +102,7 @@ def test_search_failure_does_not_crash_turn():
 def test_round_cap_stops_tool_loop():
     loop = [[tool_chunk(0, f"c{i}", "search_documents", '{"query": "x"}')] for i in range(3)]
     client = FakeClient(loop + [[text_chunk("final")]])
-    events = run(client, lambda q: [])
+    events = run(client, lambda q, f=None: [])
     assert len(client.calls) == 4 and "tools" not in client.calls[3]  # last round forces an answer
     assert [e for e in events if e["event"] == "delta"][-1]["data"]["text"] == "final"
 
@@ -109,13 +111,13 @@ def test_gemini_style_tool_call_with_no_index():
     """Gemini sends tool-call deltas with index=None; must still be assembled."""
     client = FakeClient([[tool_chunk(None, "c1", "search_documents", '{"query": "leave"}')], [text_chunk("ok")]])
     seen = []
-    events = run(client, lambda q: seen.append(q) or [])
+    events = run(client, lambda q, f=None: seen.append(q) or [])
     assert seen == ["leave"] and events[-1]["event"] == "done"
 
 
 def test_thought_signature_is_echoed_back():
     sig = {"google": {"thought_signature": "abc123"}}
     client = FakeClient([[tool_chunk(None, "c1", "search_documents", '{"query": "x"}', extra=sig)], [text_chunk("ok")]])
-    run(client, lambda q: [])
+    run(client, lambda q, f=None: [])
     echoed = client.calls[1]["messages"][-2]["tool_calls"][0]
     assert echoed["extra_content"] == sig

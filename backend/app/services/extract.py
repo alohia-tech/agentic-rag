@@ -1,43 +1,48 @@
-"""Turn an uploaded file into plain text."""
-import io
+"""Turn an uploaded file into plain text via Docling (PDF/DOCX/HTML) or direct decode (TXT/MD)."""
+import tempfile
 from pathlib import Path
+
+try:
+    from docling.document_converter import DocumentConverter
+except ImportError:
+    DocumentConverter = None  # type: ignore[assignment,misc]
 
 
 def extract_text(filename: str, data: bytes) -> str:
     ext = Path(filename).suffix.lower()
+
     if ext in (".txt", ".md"):
         try:
             return data.decode("utf-8")
         except UnicodeDecodeError:
             raise ValueError("File is not valid UTF-8 text")
-    if ext == ".pdf":
-        from pypdf import PdfReader
 
-        try:
-            reader = PdfReader(io.BytesIO(data))
-            if reader.is_encrypted:
-                raise ValueError("PDF is password-protected")
-            pages = [(p.extract_text() or "").strip() for p in reader.pages]
-        except ValueError:
-            raise
-        except Exception as exc:
-            raise ValueError(f"Could not read PDF ({type(exc).__name__})")
-        text = "\n\n".join(p for p in pages if p)
-        if not text:
-            raise ValueError("No text found in PDF (scanned/image-only PDFs are not supported)")
-        return text
-    if ext == ".docx":
-        from docx import Document
+    if ext in (".pdf", ".docx", ".html", ".htm"):
+        return _extract_via_docling(filename, data, ext)
 
-        try:
-            doc = Document(io.BytesIO(data))
-        except Exception as exc:
-            raise ValueError(f"Could not read DOCX ({type(exc).__name__})")
-        parts = [p.text for p in doc.paragraphs if p.text.strip()]
-        for table in doc.tables:
-            for row in table.rows:
-                cells = [c.text.strip() for c in row.cells if c.text.strip()]
-                if cells:
-                    parts.append(" | ".join(cells))
-        return "\n\n".join(parts)
     raise ValueError(f"Unsupported file type: {ext}")
+
+
+def _extract_via_docling(filename: str, data: bytes, ext: str) -> str:
+    if DocumentConverter is None:
+        raise ValueError("Docling is not installed. Run: pip install docling")
+
+    suffix = ext if ext != ".htm" else ".html"
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+        tmp.write(data)
+        tmp_path = Path(tmp.name)
+
+    try:
+        converter = DocumentConverter()
+        result = converter.convert(str(tmp_path))
+        text = result.document.export_to_markdown()
+    except Exception as exc:
+        raise ValueError(f"Could not parse {ext.lstrip('.')} file ({type(exc).__name__}: {exc})")
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+    if not text or not text.strip():
+        raise ValueError(
+            f"No text found in {ext.lstrip('.')} file (scanned/image-only files are not supported)"
+        )
+    return text

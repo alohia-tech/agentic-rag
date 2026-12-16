@@ -37,6 +37,10 @@ class FakeQuery:
         self.filters.append((k, v))
         return self
 
+    def is_(self, k, v):  # only the IS NULL form is used
+        self.filters.append((k, None))
+        return self
+
     def neq(self, k, v):
         self.neqs.append((k, v))
         return self

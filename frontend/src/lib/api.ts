@@ -17,6 +17,12 @@ export type Doc = {
   chunk_count: number
   size_bytes: number | null
   created_at: string
+  document_type: string | null
+  topics: string[]
+  doc_date: string | null
+  language: string | null
+  metadata: { title?: string; summary?: string; entities?: string[] }
+  metadata_status: 'pending' | 'extracted' | 'failed' | 'skipped'
 }
 
 export type UploadResult = {

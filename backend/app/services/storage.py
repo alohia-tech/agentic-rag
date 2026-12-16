@@ -24,6 +24,12 @@ def upload(settings: Settings, token: str, path: str, data: bytes, content_type:
     r.raise_for_status()
 
 
+def download(settings: Settings, token: str, path: str) -> bytes:
+    r = httpx.get(_url(settings, path), headers=_headers(settings, token), timeout=60)
+    r.raise_for_status()
+    return r.content
+
+
 def delete(settings: Settings, token: str, path: str) -> None:
     r = httpx.delete(_url(settings, path), headers=_headers(settings, token), timeout=30)
     if r.status_code not in (200, 204, 404):
