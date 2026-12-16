@@ -57,3 +57,15 @@ Plan: `.agent/plans/6.multi-format-docling.md`. Docling's `DocumentConverter` re
 - [x] 106 backend tests pass (11 new extract tests, Docling mocked)
 - [x] Live validation with real PDF, DOCX and HTML uploads
 - [x] Browser check that HTML shows as an accepted type on the Documents page
+
+### Module 6: Hybrid Search + Reranking [x]
+
+Plan: `.agent/plans/` (inline). BM25 keyword search + vector search combined via Reciprocal Rank Fusion in a new `hybrid_search_chunks` Postgres function. Optional Cohere Rerank API as a second-stage reranker.
+- [x] Migration `0006_hybrid_search.sql` — `content_ts` tsvector column + GIN index on chunks; `hybrid_search_chunks` RPC with RRF scoring and same filter params as `match_chunks`
+- [x] `services/retrieval.py` — `search()` calls `hybrid_search_chunks`; `_rerank()` with Cohere `ClientV2` (graceful fallback on error)
+- [x] `config.py` — `reranker_enabled`, `reranker_api_key`, `reranker_model`, `reranker_top_n`
+- [x] `.env.example` — `RERANKER_*` vars documented
+- [x] `requirements.txt` regenerated (cohere 7.4.0)
+- [x] 113 backend tests pass (7 new hybrid/reranker tests)
+- [x] Migration `0006` run in Supabase SQL editor
+- [x] Live validation: chat returned detailed, accurate answer from multiple documents with source attribution; Cohere reranker active
